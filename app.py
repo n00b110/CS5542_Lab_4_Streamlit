@@ -1,163 +1,86 @@
-
 import streamlit as st
 import time
-import csv
-import os
-from datetime import datetime
-from typing import List, Dict
-
-# =========================
-# Backend (RAG Pipeline)
-# =========================
-
-def retrieve(query: str, mode: str = "vector") -> List[Dict]:
-    '''
-    Replace this with your Lab-3 retrieval logic.
-    '''
-    docs = [
-        {"id": "doc1", "content": "Multimodal RAG improves retrieval grounding.", "source": "Paper Section 1"},
-        {"id": "doc2", "content": "Hybrid retrieval combines vector and keyword search.", "source": "Figure 2"}
-    ]
-    return docs
-
-
-def generate_answer(query: str, docs: List[Dict]) -> str:
-    '''
-    Replace this with your LLM generation logic.
-    '''
-    context = " ".join([d["content"] for d in docs])
-    return f"Answer generated using context: {context}"
-
-
-def run_pipeline(query: str, mode: str):
-    start = time.time()
-    docs = retrieve(query, mode)
-    answer = generate_answer(query, docs)
-    latency = round(time.time() - start, 3)
-
-    return {
-        "answer": answer,
-        "docs": docs,
-        "latency": latency
-    }
-
-
-# =========================
-# Evaluation + Logging
-# =========================
-
-LOG_PATH = "logs/query_metrics.csv"
-
-
-def compute_precision_at_k(retrieved_ids, relevant_ids, k=5):
-    retrieved_k = retrieved_ids[:k]
-    correct = len(set(retrieved_k) & set(relevant_ids))
-    return correct / k
-
-
-def compute_recall_at_k(retrieved_ids, relevant_ids, k=10):
-    retrieved_k = retrieved_ids[:k]
-    correct = len(set(retrieved_k) & set(relevant_ids))
-    return correct / len(relevant_ids) if relevant_ids else 0
-
-
-def log_query(
-    retrieval_mode,
-    latency,
-    precision,
-    recall,
-    evidence_ids,
-    faithfulness,
-    missing_behavior
-):
-    os.makedirs("logs", exist_ok=True)
-
-    file_exists = os.path.isfile(LOG_PATH)
-
-    with open(LOG_PATH, "a", newline="") as f:
-        writer = csv.writer(f)
-
-        # Write header if file does not exist
-        if not file_exists:
-            writer.writerow([
-                "timestamp",
-                "retrieval_mode",
-                "latency",
-                "precision_at_5",
-                "recall_at_10",
-                "evidence_ids",
-                "faithfulness",
-                "missing_behavior"
-            ])
-
-        writer.writerow([
-            datetime.now(),
-            retrieval_mode,
-            latency,
-            precision,
-            recall,
-            evidence_ids,
-            faithfulness,
-            missing_behavior
-        ])
-
-
-# =========================
-# Streamlit UI
-# =========================
+from backend import retrieve, generate_answer
+from evaluation import compute_precision_at_k, compute_recall_at_k, log_query
 
 st.set_page_config(layout="wide")
-st.title("CS5542 Lab 4 – Multimodal RAG Application")
+st.title("Multimodal RAG Application – Lab 4")
 
-st.markdown("### Query Input")
+# ------------------------
+# Query Input
+# ------------------------
 query = st.text_input("Enter your query")
 
+# ------------------------
+# Retrieval Controls
+# ------------------------
 retrieval_mode = st.selectbox(
     "Retrieval Mode",
     ["vector", "hybrid"]
 )
 
+top_k = st.slider("Top K Results", 1, 10, 5)
+
+# ------------------------
+# Run RAG Pipeline
+# ------------------------
 if st.button("Run Query") and query:
 
-    result = run_pipeline(query, retrieval_mode)
+    start = time.time()
 
-    answer = result["answer"]
-    docs = result["docs"]
-    latency = result["latency"]
+    docs = retrieve(query, mode=retrieval_mode, k=top_k)
+    answer = generate_answer(query, docs)
 
-    retrieved_ids = [d["id"] for d in docs]
+    latency = round(time.time() - start, 3)
 
-    # Replace with real ground truth per query
+    retrieved_ids = [doc.metadata["id"] for doc in docs]
+
+    # Replace with ground-truth mapping for your Q1–Q5
     relevant_ids = ["doc1"]
 
     precision = compute_precision_at_k(retrieved_ids, relevant_ids)
     recall = compute_recall_at_k(retrieved_ids, relevant_ids)
 
-    faithfulness = "Yes" if relevant_ids[0] in retrieved_ids else "No"
-    missing_behavior = "Handled gracefully" if docs else "No evidence found"
+    faithfulness = "Yes" if any(r in retrieved_ids for r in relevant_ids) else "No"
 
+    if not docs:
+        missing_behavior = "No evidence found – system responded safely."
+    else:
+        missing_behavior = "Handled gracefully."
+
+    # Automatic logging
     log_query(
-        retrieval_mode=retrieval_mode,
-        latency=latency,
-        precision=precision,
-        recall=recall,
-        evidence_ids=retrieved_ids,
-        faithfulness=faithfulness,
-        missing_behavior=missing_behavior
+        retrieval_mode,
+        latency,
+        precision,
+        recall,
+        retrieved_ids,
+        faithfulness,
+        missing_behavior
     )
 
-    st.markdown("## Generated Answer")
+    # ------------------------
+    # Display Answer
+    # ------------------------
+    st.subheader("Generated Answer")
     st.write(answer)
 
-    st.markdown("## Evidence")
-    for d in docs:
-        st.write(f"**ID:** {d['id']} | **Source:** {d['source']}")
-        st.write(d["content"])
+    # ------------------------
+    # Evidence Display
+    # ------------------------
+    st.subheader("Evidence")
+    for doc in docs:
+        st.write("ID:", doc.metadata.get("id"))
+        st.write("Source:", doc.metadata.get("source"))
+        st.write(doc.page_content)
         st.markdown("---")
 
-    st.markdown("## Metrics Panel")
-    st.write(f"Latency: {latency} seconds")
-    st.write(f"Precision@5: {precision}")
-    st.write(f"Recall@10: {recall}")
-    st.write(f"Faithfulness: {faithfulness}")
-    st.write(f"Missing Evidence Behavior: {missing_behavior}")
+    # ------------------------
+    # Metrics Panel
+    # ------------------------
+    st.subheader("Metrics Panel")
+    st.write("Latency:", latency, "seconds")
+    st.write("Precision@5:", precision)
+    st.write("Recall@10:", recall)
+    st.write("Faithfulness:", faithfulness)
+    st.write("Missing Evidence Behavior:", missing_behavior)

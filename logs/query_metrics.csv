@@ -1,0 +1,2 @@
+timestamp,retrieval_mode,latency,precision@5,recall@10,evidence_ids,faithfulness,missing_evidence_behavior
+2026-02-13 01:03:38.772030,vector,0.0,0.2,1.0,"['doc1', 'doc2']",Yes,Handled gracefully.
